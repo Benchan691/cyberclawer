@@ -11,7 +11,6 @@ from vuln_scraper.timestamps import parse_timestamp
 
 
 ARTICLE_PATH = re.compile(r"/(\d{4})/(0[1-9]|1[0-2])/([a-z0-9]+(?:-[a-z0-9]+)*)\.html")
-CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
 
 def clean_text(value: str) -> str:
@@ -32,10 +31,6 @@ def article_code(url: str) -> str:
     if normalized is None:
         raise ValueError(f"Invalid The Hacker News article URL: {url!r}")
     return "-".join(ARTICLE_PATH.fullmatch(urlparse(normalized).path).groups())
-
-
-def cve_ids(text: str) -> list[str]:
-    return list(dict.fromkeys(match.upper() for match in CVE_RE.findall(text)))
 
 
 def normalized_date(value: str) -> str | None:

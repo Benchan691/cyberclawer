@@ -1,6 +1,7 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from xml.etree import ElementTree
 
 import httpx
 import pytest
@@ -86,6 +87,20 @@ def test_feed_without_current_articles_completes_after_midnight(tmp_path, monkey
     assert output["sync"]["incremental_status"] == "up_to_date"
     assert output["sync"]["outside_window"] == 3
     assert output["sync"]["pending_retries"] == 0
+    assert not news.documents
+
+
+def test_feed_with_no_cve_mentions_completes_without_writing_news(tmp_path, monkeypatch):
+    root = ElementTree.parse(FEED).getroot()
+    channel = root.find("channel")
+    for item in channel.findall("item"):
+        if "example-roundup" not in item.findtext("link", ""):
+            channel.remove(item)
+    news = FakeMongoCollection()
+    output = _run(tmp_path, monkeypatch, news, feed=ElementTree.tostring(root))
+    assert output["sync"]["incremental_status"] == "up_to_date"
+    assert output["sync"]["checked"] == 0
+    assert output["mongo_sync"]["inserted"] == output["mongo_sync"]["overwritten"] == 0
     assert not news.documents
 
 

@@ -32,7 +32,9 @@ def test_rss_items_are_complete_inline_records():
         "cve_ids": ["CVE-2026-12345", "CVE-2026-23456"],
     }
     assert second.embedded_detail["categories"] == ["Microsoft"]
+    assert second.embedded_detail["cve_ids"] == ["CVE-2026-34567"]
     assert third.embedded_detail["summary"] is None
+    assert third.embedded_detail["cve_ids"] == ["CVE-2026-45678"]
 
 
 def test_detail_parser_accepts_a_single_rss_item():

@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree
 
+from bs4 import BeautifulSoup
+
 from .timestamps import parse_timestamp
 
 
@@ -19,6 +21,10 @@ class RSSItem:
     description: str
     content: str
     attributes: dict[str, str]
+
+
+def rss_text(value: str) -> str:
+    return " ".join(BeautifulSoup(value, "html.parser").get_text(" ", strip=True).split())
 
 
 def rss_date(value: str) -> str | None:

@@ -1,15 +1,15 @@
 # BleepingComputer scraper implementation
 
-Cyberclawer registers this source as `bleepingcomputer`. One RSS request supplies article summaries and metadata for all categories present in the feed. [BleepingComputer main news RSS](https://www.bleepingcomputer.com/feed/)
+Cyberclawer registers this source as `bleepingcomputer`. One RSS request supplies summaries and metadata for articles that mention a CVE in their headline or visible summary. All feed categories are eligible. [BleepingComputer main news RSS](https://www.bleepingcomputer.com/feed/)
 
 ## RSS ingestion
 
 1. Request the RSS feed with an XML `Accept` header and the `Cyberclawer RSS Reader` user agent.
 2. Read each item's title, publication time, and HTTPS article link under `www.bleepingcomputer.com/news/`. The parser tries `link` first and uses `guid` when it contains a usable article URL. It derives the article key from `<category>/<slug>`, dropping query strings, fragments, and trailing slashes.
-3. Convert the RSS description to plain text. Read the author from `dc:creator` and keep distinct category labels in feed order. Extract unique uppercase CVE IDs from the title and summary.
+3. Read the visible headline and description and extract complete CVE IDs such as `CVE-2026-12345`. Keep an item only if either field contains a match. Store each ID once in uppercase, read the author from `dc:creator`, and keep distinct category labels in feed order.
 4. Keep one record per article path. A single record can contain multiple CVEs.
 
-The parser skips items with missing titles, invalid publication dates, or unusable links. An empty RSS channel completes discovery. Invalid XML, a missing channel, and a nonempty channel with no usable items are reported as feed errors.
+The parser skips items with missing titles, invalid publication dates, or unusable links. An empty RSS channel or a valid feed with no CVE matches completes discovery. Invalid XML, a missing channel, and a nonempty channel with no structurally valid items are reported as feed errors.
 
 ## MongoDB document schema
 
@@ -24,7 +24,7 @@ Records use schema v2 in the configured shared collection, normally `news`. Prov
 | `published_at` | BSON date | Item `pubDate`, converted to UTC |
 | `updated_at` | BSON date | The same value as `published_at`. The shared schema uses the publication time as the fallback for this feed. |
 | `observed_at` | BSON date | When Cyberclawer fetched the stored version. Unchanged articles retain their previous observation time. |
-| `cve_ids` | Optional string array | CVEs mentioned in the RSS title or summary |
+| `cve_ids` | String array | CVEs mentioned in the RSS title or summary for newly collected articles |
 | `source.provider` | String | `bleepingcomputer` |
 | `source.url` | String | `https://www.bleepingcomputer.com/` |
 | `source.detail_url` | String | Canonical article URL for opening the source |
@@ -74,8 +74,9 @@ Catch-up saves progress in the shared sync state collection, normally `news_sync
 ## Run and verify
 
 Run BleepingComputer or the configured catch-up sources for today. A valid feed
-can return zero records after Hong Kong midnight. `outside_window` counts feed
-items excluded by the date filter.
+can return zero records if no CVEs match or the qualifying items fall outside the
+Hong Kong date window. `outside_window` counts CVE-matching items excluded by the
+date filter.
 
 ```bash
 vuln-scrape run bleepingcomputer --days 1

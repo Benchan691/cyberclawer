@@ -33,6 +33,7 @@ class TheHackerNewsProvider:
     default_request_delay: float = 1.0
     stop_on_first_known: bool = False
     catch_up_full_feed: bool = True
+    sync_discovery_version: str = "rss-cve-v1"
     _blocked_client: ScraperClient | None = field(default=None, init=False, repr=False, compare=False)
 
     def list_url(self, page: int, *, checkpoint: object | None = None) -> str:

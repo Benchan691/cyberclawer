@@ -37,6 +37,10 @@ offset is never applied blindly to different data. Legacy failures are imported
 once, then filtered by the current date window. Old NVD failures cannot rewind
 the request boundary.
 
+The first BleepingComputer and The Hacker News runs with CVE filtering rebuild
+their saved RSS snapshots. A saved retry still needs a complete CVE ID in its
+original headline or summary.
+
 Historical recovery is disabled. Saved archive cursors, baseline recovery work
 and retries belonging to those scans are retired automatically. Queued windows
 and retry payloads from older days also expire. Existing news documents remain
@@ -49,7 +53,8 @@ stored; changing the scrape window does not delete historical data.
 | NVD | Modification-date queries bounded by the requested window; returned records must pass the shared source-date check. |
 | GitHub Advisory | Bounded `modified` ranges, `sort=updated`, and validated `Link` pagination URLs; the shared date guard also applies. |
 | CVE | Delta arrival discovers candidates; publication/update dates determine eligibility. Old arrivals are not saved just because they appear in a new batch. |
-| BleepingComputer | Import current RSS entries by article publication time. The feed supplies the article summary and metadata in one request. |
+| BleepingComputer | Keep RSS entries with a CVE in the headline or summary. Apply the publication-date window using RSS metadata. |
+| The Hacker News | Keep RSS entries with a CVE in the headline or summary. Fetch full articles for eligible entries and check their source dates. Use the RSS summary when article access is denied. |
 | FortiGuard, GOVCERT, HKCERT, HPE, Splunk, Wiz | Read the current RSS feed and verify article publication and edit dates. Articles with a recent publication or edit are eligible, including edits that leave the feed entry unchanged. |
 | Palo Alto, Huawei SA | Reconcile the current official RSS feed and fetch full advisory pages. Huawei's feed may be stale; report that limitation without an API-list fallback. |
 | MSRC | RSS identifies individual new/revised CVEs. Resolve their monthly CVRF documents through CVE-specific lookups and save only the matching CVEs. Reuse monthly responses within a run. |

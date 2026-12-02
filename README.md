@@ -32,7 +32,7 @@ adding a scraper means dropping in a directory, removing one means deleting it.
 | Key | `source.provider` | Notes |
 | --- | --- | --- |
 | `avd` | `avd` | Needs `.[avd]`; sigchl solved via quickjs |
-| `bleepingcomputer` | `bleepingcomputer` | Main news RSS with article summaries, bylines, and categories |
+| `bleepingcomputer` | `bleepingcomputer` | RSS items with a CVE in the headline or summary |
 | `cnvd` | `cnvd` | Needs `.[cnvd]` |
 | `cve` | `cve` | CVEProject cvelistV5 |
 | `fortiguard` | `fortiguard` | PSIRT RSS feed + full advisory pages; optional CSAF enrichment |
@@ -46,7 +46,7 @@ adding a scraper means dropping in a directory, removing one means deleting it.
 | `paloalto` | `paloalto` | Security advisory RSS + full advisory pages |
 | `qianxin` | `qianxin` | JSON API |
 | `splunk` | `splunk` | RSS feed + full advisory pages with grouped CVEs |
-| `the_hacker_news` | `the_hacker_news` | Full articles when available, with RSS summaries when article access is denied |
+| `the_hacker_news` | `the_hacker_news` | RSS items mentioning a CVE, with full articles when available |
 | `wiz` | `wiz` | Cloud Threat Landscape RSS + full incident pages; permanent feed GUID identities |
 | `zimbra` | `zimbra` | Zimbra Wiki RSS discovers changes to linked patch release pages |
 
@@ -61,13 +61,14 @@ to all four sources, and existing stored records are retained.
 
 See [RSS source behavior, tests, and manual rollout](docs/RSS_SOURCES.md).
 
-The BleepingComputer scraper imports all categories from the [main news RSS
-feed](https://www.bleepingcomputer.com/feed/). Each record stores the feed
-summary, byline, categories, and any CVEs named in the title or summary. The
+The BleepingComputer scraper imports items with a complete CVE ID in the RSS
+headline or visible summary, across all feed categories. Each record stores the
+feed summary, byline, categories, and unique uppercase CVE IDs. The
 canonical article URL is stored in `source.detail_url`. The `--days` window
 uses article publication times and covers articles still present in the feed.
 The `providers = ["all"]` setting includes BleepingComputer automatically.
-See the [BleepingComputer implementation guide](docs/BLEEPINGCOMPUTER.md).
+See the [BleepingComputer implementation guide](docs/BLEEPINGCOMPUTER.md) and the
+[main news RSS feed](https://www.bleepingcomputer.com/feed/).
 
 The HPE scraper reads the [HPE security bulletin RSS feed](https://support.hpe.com/hpesc/public/api/document/sec_bull_rss_feed) for the latest 50 Critical alerts, then fetches each bulletin from the [HPE document API](https://support.hpe.com/hpesc/public/api/document). It uses ordinary HTTP requests only; the original `docDisplay` URL is retained in each bulletin detail.
 
@@ -130,16 +131,16 @@ The feed has no pagination; records that leave it are retained. The existing
 
 Schema and implementation handoff for other applications: [Wiz schema](docs/WIZ_SCHEMA.md).
 
-The Hacker News scraper uses [its RSS feed](https://feeds.feedburner.com/TheHackersNews)
-for discovery, then opens the linked articles for full text, author, categories,
-references, CVEs when present, and publication/revision dates. If article access is
+The Hacker News scraper selects RSS items with a complete CVE ID in the headline
+or visible summary, then opens those articles for full text, author, categories,
+references, CVEs, and publication/revision dates. If article access is
 denied, the rest of that run uses RSS dates and summaries. `providers = ["all"]` includes
 `the_hacker_news` automatically; explicitly selected providers must include that key.
 The current `--days` news-date window applies, so `--days 1` collects only articles
-published or revised today in Hong Kong time. General news does not receive an
-invented severity or CVE. Stable IDs use the article's year, month, and permalink
-slug, ignoring tracking parameters. Records remain in `news` after leaving the feed.
-See [The Hacker News schema and operations](docs/THE_HACKER_NEWS.md).
+published or revised today in Hong Kong time. Stable IDs use the article's year,
+month, and permalink slug, ignoring tracking parameters. Records remain in `news`
+after leaving the feed. See [The Hacker News schema and operations](docs/THE_HACKER_NEWS.md)
+and [its RSS feed](https://feeds.feedburner.com/TheHackersNews).
 For a later server update, use [The Hacker News deployment guide](docs/THE_HACKER_NEWS_DEPLOYMENT.md).
 
 ## MongoDB layout

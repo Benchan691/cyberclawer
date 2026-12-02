@@ -8,6 +8,7 @@ from typing import Any
 
 VULNERABILITY_ID_RE = re.compile(r"([A-Za-z]+)-(.+)")
 CVE_CODE_RE = re.compile(r"^(?:CVE-)?(\d{4}-\d{4,})$", re.IGNORECASE)
+CVE_MENTION_RE = re.compile(r"\bCVE-[0-9]{4}-[0-9]{4,}\b(?!-[0-9])", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +136,10 @@ def normalize_cve_code(value: str | None) -> str | None:
     if not match:
         return None
     return match.group(1)
+
+
+def cve_ids_from_text(text: str) -> list[str]:
+    return list(dict.fromkeys(match.upper() for match in CVE_MENTION_RE.findall(text)))
 
 
 def primary_cve_code(detail: dict[str, Any] | None) -> str | None:

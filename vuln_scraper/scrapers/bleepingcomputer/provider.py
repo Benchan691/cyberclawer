@@ -24,6 +24,7 @@ class BleepingComputerProvider:
     content_type: str = "html"
     default_request_delay: float = 1.0
     stop_on_first_known: bool = False
+    sync_discovery_version: str = "rss-cve-v1"
 
     def request_headers(self) -> dict[str, str]:
         return {

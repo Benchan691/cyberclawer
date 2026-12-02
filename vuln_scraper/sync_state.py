@@ -14,6 +14,7 @@ from typing import Any, Iterator
 from .models import ListEntry, VulnerabilityId
 
 logger = logging.getLogger(__name__)
+RSS_CVE_PROVIDERS = frozenset({"bleepingcomputer", "the_hacker_news"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +66,7 @@ def retry_entry_data(entry: ListEntry) -> dict[str, Any]:
 
     payload = entry_data(entry)
     detail = entry.embedded_detail or {}
-    if entry.provider in {"bleepingcomputer", "the_hacker_news"} and detail.get("published_at"):
+    if entry.provider in RSS_CVE_PROVIDERS:
         # Retain the RSS excerpt for retries after the article leaves the feed.
         payload["embedded_detail"] = {key: detail[key] for key in (
             "_list_summary", "published_at", "summary", "author", "categories", "cve_ids", "feed_guid",

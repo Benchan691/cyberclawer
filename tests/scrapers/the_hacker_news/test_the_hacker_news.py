@@ -17,13 +17,14 @@ from vuln_scraper.scrapers.the_hacker_news.parsers.detail import parse_detail_pa
 from vuln_scraper.scrapers.the_hacker_news.parsers.list import parse_rss_list
 from vuln_scraper.scrapers.the_hacker_news.provider import TheHackerNewsProvider
 from vuln_scraper.source_catalog import configured_source_keys
-from vuln_scraper.sync_state import SyncContext
+from vuln_scraper.sync_state import SnapshotCache, SyncContext, SyncStateStore
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 11, 23, 14, tzinfo=UTC)
 FIRST_URL = "https://thehackernews.com/2026/11/new-parser-research.html"
-SECOND_URL = "https://thehackernews.com/2026/11/security-research-without-cves.html"
+SECOND_URL = "https://thehackernews.com/2026/11/older-research.html"
+SECOND_ID = "the_hacker_news:2026-11-older-research"
 
 
 def test_provider_is_discovered_and_enabled_by_all(tmp_path):
@@ -62,7 +63,11 @@ def test_feedburner_original_links_deduplication_and_untrusted_hosts():
                       f"https://feedproxy.google.com/example</link><feedburner:origLink>{FIRST_URL}</feedburner:origLink>")
     root = ElementTree.fromstring(xml)
     channel = root.find("channel")
-    channel.append(ElementTree.fromstring(ElementTree.tostring(channel.find("item"))))
+    duplicate = ElementTree.fromstring(ElementTree.tostring(channel.find("item")))
+    channel.append(duplicate)
+    without_cve = ElementTree.fromstring(ElementTree.tostring(duplicate))
+    without_cve.find("description").text = "No CVE in this duplicate"
+    channel.insert(0, without_cve)
     assert len(parse_rss_list(ElementTree.tostring(root), page=1).entries) == 2
     hostile = xml.replace("thehackernews.com", "thehackernews.com.evil.example")
     with pytest.raises(ValueError, match="no valid articles"):
@@ -78,7 +83,8 @@ def test_malformed_feeds_are_failures(xml):
 
 def test_empty_feed_and_more_than_fifty_articles():
     assert parse_rss_list("<rss><channel/></rss>", page=1).exhausted
-    items = "".join(f"<item><title>Story {i}</title><link>https://thehackernews.com/2026/11/story-{i}.html</link></item>"
+    items = "".join(f"<item><title>Story {i}: CVE-2026-12345</title>"
+                    f"<link>https://thehackernews.com/2026/11/story-{i}.html</link></item>"
                     for i in range(60))
     assert len(parse_rss_list(f"<rss><channel>{items}</channel></rss>", page=1).entries) == 60
 
@@ -131,10 +137,10 @@ class FakeClient:
             raise FetchError(f"HTTP {self.detail_status}", status_code=self.detail_status)
         html = self.detail
         if url == SECOND_URL:
-            html = html.replace("new-parser-research", "security-research-without-cves")
-            html = html.replace("New parser research", "Security research without CVEs")
+            html = html.replace("new-parser-research", "older-research")
+            html = html.replace("New parser research", "Older research")
             html = html.replace("2026-11-23", "2026-11-10")
-            html = html.replace("CVE-2026-12345", "research").replace("CVE-2026-54321", "research")
+            html = html.replace("CVE-2026-12345", "CVE-2026-76543").replace("CVE-2026-54321", "research")
             if self.old_updated_today:
                 html = html.replace('dateModified" content="2026-11-10', 'dateModified" content="2026-11-23')
         return FetchResult(html=html, status_code=200, url=url)
@@ -164,14 +170,32 @@ def test_catch_up_excludes_old_articles_and_is_idempotent(tmp_path):
     assert revised["mongo_sync"]["overwritten"] == 1
 
 
-def test_old_article_with_current_revision_and_without_cves_is_valid(tmp_path):
+def test_old_article_with_current_revision_is_eligible(tmp_path):
     collection, client = FakeMongoCollection(), FakeClient()
     client.old_updated_today = True
     result = run_sync(tmp_path, collection, client)
     assert result["mongo_sync"]["inserted"] == 2
-    story = collection.documents["the_hacker_news:2026-11-security-research-without-cves"]
-    assert not story.get("cve_ids")
+    story = collection.documents[SECOND_ID]
+    assert story["cve_ids"] == ["CVE-2026-76543"]
     assert "severity" not in story
+
+
+def test_cve_in_article_body_only_is_not_fetched(tmp_path):
+    collection, client = FakeMongoCollection(), FakeClient()
+    client.old_updated_today = True
+    client.feed = f"""<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item>
+        <title>Older research</title><link>{SECOND_URL}</link>
+        <category>CVE-2026-76543</category>
+        <description><![CDATA[<a href="https://example.test/CVE-2026-76543">Read more</a>]]></description>
+        <media:description>Illustration of CVE-2026-76543</media:description>
+        </item></channel></rss>"""
+
+    result = run_sync(tmp_path, collection, client)
+    assert client.urls == [LIST_URL]
+    assert result["sync"]["incremental_status"] == "up_to_date"
+    assert result["sync"]["checked"] == 0
+    assert result["mongo_sync"]["inserted"] == result["mongo_sync"]["overwritten"] == 0
+    assert not collection.documents
 
 
 def test_limit_resumes_unfinished_feed(tmp_path):
@@ -182,6 +206,60 @@ def test_limit_resumes_unfinished_feed(tmp_path):
     second = run_sync(tmp_path, collection, client, limit=1, hour=1)
     assert second["sync"]["incremental_status"] == "up_to_date"
     assert len(collection.documents) == 2
+
+
+def test_filter_rebuilds_unfiltered_snapshot_and_retires_old_write_retry(tmp_path):
+    collection, client = FakeMongoCollection(), FakeClient()
+    first = run_sync(tmp_path, collection, client, limit=1)
+    assert first["sync"]["incremental_status"] == "partial"
+    saved_news = dict(collection.documents)
+    store = SyncStateStore(collection.sync_collections["news_sync_state"], "the_hacker_news")
+    state = store.load(collection, NOW)
+    task = state["tasks"][0]
+    cache = SnapshotCache(tmp_path / "sync-cache" / "the_hacker_news")
+    snapshot = cache.read(task["cache"])
+    old_entry = snapshot["entries"][1]
+    old_entry["title"] = old_entry["embedded_detail"]["title"] = "Older research"
+    old_entry["embedded_detail"]["cve_ids"] = []
+    task["cache"] = cache.write(snapshot)
+    state.pop("discovery_version")
+    store.save(state)
+
+    # The older RSS item never mentioned a CVE, even though its full article did.
+    client.old_updated_today = True
+    provider = TheHackerNewsProvider()
+    entry = provider.parse_list(client.feed, page=1).entries[1]
+    html = asyncio.run(client.get_html(SECOND_URL)).html
+    record = entry.to_record(provider.parse_detail(html).to_dict(), detail_url=SECOND_URL)
+    store.defer(SECOND_ID, {"entry": old_entry, "cache": cache.write({
+        "records": [record], "observed_at": NOW.isoformat(),
+    })})
+
+    client.feed = "<rss><channel/></rss>"
+    client.urls.clear()
+    result = run_sync(tmp_path, collection, client, hour=1)
+    assert client.urls == [LIST_URL]
+    assert result["sync"]["incremental_status"] == "up_to_date"
+    assert result["sync"]["pending_retries"] == 0
+    assert collection.documents == saved_news
+
+
+def test_summary_only_match_without_rss_date_can_retry(tmp_path):
+    identity = "the_hacker_news:2026-11-new-parser-research"
+    collection, client = FakeMongoCollection(fail_insert_once_for=identity), FakeClient()
+    client.feed = client.feed.replace("<pubDate>Mon, 23 Nov 2026 18:52:20 +0530</pubDate>", "")
+    first = run_sync(tmp_path, collection, client)
+    assert first["sync"]["pending_retries"] == 1
+    for path in (tmp_path / "sync-cache" / "the_hacker_news").glob("*.json"):
+        path.unlink()
+
+    client.feed = "<rss><channel/></rss>"
+    client.urls.clear()
+    recovered = run_sync(tmp_path, collection, client, hour=1)
+    assert client.urls == [LIST_URL, FIRST_URL]
+    assert recovered["sync"]["pending_retries"] == 0
+    assert recovered["mongo_sync"]["inserted"] == 1
+    assert collection.documents[identity]["cve_ids"] == ["CVE-2026-12345", "CVE-2026-54321"]
 
 
 def test_failed_detail_keeps_full_record_and_recovers(tmp_path):

@@ -22,23 +22,24 @@ because other maintenance may have continued independently.
 ## Feed and collection rules
 
 - Provider key: `the_hacker_news`.
-- Discovery: <https://feeds.feedburner.com/TheHackersNews>, with no index or archive fallback.
+- Discovery uses RSS. An article qualifies when its RSS headline or visible
+  summary contains a complete CVE ID. [The Hacker News RSS feed](https://feeds.feedburner.com/TheHackersNews)
 - Full article pages supply article text, author, topics, publication/revision dates,
   references, and CVEs when present. Denied article access switches the run to RSS
   summaries. These records have `details.content_source = "rss"`.
 - The existing `--days 1` setting means **today in Hong Kong**, using an article's
   publication or revision date. Feed rebuild and collection times do not qualify
   old stories. No historical recovery is added.
-- A valid run may insert zero records, particularly immediately after midnight
-  when the current feed contains only yesterday's articles.
+- A valid run may insert zero records when no RSS entries mention a CVE or the
+  matching entries fall outside the Hong Kong date window.
 - Records use `source.provider = "the_hacker_news"` in the existing `news`
   collection. IDs are `the_hacker_news:YYYY-MM-permalink-slug`.
 - Existing articles are compared before writing; unchanged runs do not replace
   documents. Articles that leave RSS remain stored. Failed details remain retryable.
-- General news receives no invented severity, CVSS, or CVE. Articles without CVEs
-  can still be reviewed, previewed, and auto-selected by their stable record ID.
+- Previously stored articles without CVEs can still be reviewed, previewed,
+  and auto-selected by their stable record ID.
 
-See [schema and operations](THE_HACKER_NEWS.md) and the webserver's
+See the current [schema and operations](THE_HACKER_NEWS.md) and the webserver's
 [integration guide](https://github.com/Benchan691/WEBSEVER/blob/b86c1211d4e892b3aeb7929795aad412ac476f6c/docs/THE_HACKER_NEWS_INTEGRATION.md).
 
 ## Existing server locations

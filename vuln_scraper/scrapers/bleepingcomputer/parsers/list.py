@@ -20,12 +20,14 @@ def parse_rss_list(xml: str, *, page: int, provider: str, source_url: str) -> Li
 
     items = channel.findall("item")
     entries: dict[str, ListEntry] = {}
+    has_valid_items = False
     for item in items:
         try:
             detail = parse_rss_item(item)
         except (ValueError, OverflowError):
             continue
-        if detail.code in entries:
+        has_valid_items = True
+        if not detail.cve_ids or detail.code in entries:
             continue
         entries[detail.code] = ListEntry(
             identity=VulnerabilityId(provider.upper(), detail.code),
@@ -38,6 +40,6 @@ def parse_rss_list(xml: str, *, page: int, provider: str, source_url: str) -> Li
             embedded_detail=detail.to_dict(),
         )
 
-    if items and not entries:
+    if items and not has_valid_items:
         raise FetchError("No usable items in BleepingComputer RSS feed")
     return ListPage(page, list(entries.values()), total_pages=1, total_records=len(entries), exhausted=not entries)

@@ -10,9 +10,12 @@ from typing import Any
 from uuid import uuid4
 
 from .client import FetchError
-from .models import ListPage
+from .models import ListPage, cve_ids_from_text
 from .mongo import MongoSyncResult, sync_records_to_collection
-from .sync_state import SnapshotCache, SyncStateStore, entry_data, restore_entry, retry_entry_data, utc
+from .rss import rss_text
+from .sync_state import (
+    RSS_CVE_PROVIDERS, SnapshotCache, SyncStateStore, entry_data, restore_entry, retry_entry_data, utc,
+)
 from .timestamps import modification_time, parse_timestamp, source_news_time, window_start
 
 logger = logging.getLogger(__name__)
@@ -58,8 +61,8 @@ class SyncEngine:
         self.discard_history_work()
         discovery_version = getattr(self.provider, "sync_discovery_version", None)
         if discovery_version and self.state.get("discovery_version") != discovery_version:
-            # A saved HTML/API page belongs to the previous discovery protocol.
-            # Existing article retries carry their own provenance and remain retryable.
+            # Rebuild snapshots with the current discovery rules. Review saved
+            # retries separately using their original listing metadata.
             for task in self.state["tasks"]:
                 self.runner.checkpoint.failed.pop(f"{self.provider.key}:LIST-{task['id']}", None)
             self.state["tasks"] = []
@@ -98,7 +101,7 @@ class SyncEngine:
         return True
 
     def retire_outdated_work(self) -> None:
-        """A saved cursor, snapshot or retry must not widen the current date window."""
+        """Keep saved work within the current date window and discovery rules."""
         active = []
         for task in self.state["tasks"]:
             if utc(task.get("since")) is None or utc(task["since"]) < self.cutoff:
@@ -112,25 +115,35 @@ class SyncEngine:
             self.state[field] = [[max(utc(start), self.cutoff).isoformat(), end]
                                  for start, end in self.state[field] if utc(end) >= self.cutoff]
         for reference in self.store.failures():
-            cached = self.cache.read(reference.get("cache"))
-            records = (cached or {}).get("records", [])
-            index = reference.get("record_index", 0)
-            if index < len(records):
-                expired = not self.in_window(source_news_time(records[index]))
-            elif reference.get("news_at"):
-                expired = not self.in_window(parse_timestamp(reference["news_at"]))
-            else:
-                entry = restore_entry(reference["entry"])
-                expired = self.listing_proves_outdated(entry)
-                failed_at = utc(reference.get("failed_at"))
-                if not expired and failed_at is not None and failed_at < self.cutoff:
-                    expired = not self.in_window(self.listing_time(entry))
-            if expired:
+            if not self.retry_is_eligible(reference):
                 self.store.clear(reference["identity"])
                 self.runner.checkpoint.failed.pop(reference["identity"], None)
         self.initial_failures = self.store.failures()
         self.state["news_window_start"] = self.cutoff.isoformat()
         self.state["news_date_policy"] = "published_or_updated"
+
+    def retry_is_eligible(self, reference: dict[str, Any]) -> bool:
+        entry = restore_entry(reference["entry"])
+        if self.provider.key in RSS_CVE_PROVIDERS:
+            # Legacy imports may use the article's permalink slug as its title.
+            title = (entry.title or "") if entry.title != entry.identity.code else ""
+            if self.provider.key == "bleepingcomputer" and "<" in title:
+                title = rss_text(title)
+            summary = (entry.embedded_detail or {}).get("summary") or ""
+            if not cve_ids_from_text(f"{title}\n{summary}"):
+                return False
+
+        cached = self.cache.read(reference.get("cache"))
+        records = (cached or {}).get("records", [])
+        index = reference.get("record_index", 0)
+        if index < len(records):
+            return self.in_window(source_news_time(records[index]))
+        if reference.get("news_at"):
+            return self.in_window(parse_timestamp(reference["news_at"]))
+        if self.listing_proves_outdated(entry):
+            return False
+        failed_at = utc(reference.get("failed_at"))
+        return failed_at is None or failed_at >= self.cutoff or self.in_window(self.listing_time(entry))
 
     def discard_history_work(self) -> None:
         """Retire old recovery cursors without discarding incremental work or news."""
@@ -176,7 +189,7 @@ class SyncEngine:
 
     def import_failures(self) -> None:
         from .models import ListEntry, VulnerabilityId
-        for failure in self.runner.checkpoint.failed.values():
+        for failure in list(self.runner.checkpoint.failed.values()):
             identity = str(failure.get("identity", ""))
             if not identity.startswith(f"{self.provider.key}:"):
                 continue
@@ -197,6 +210,9 @@ class SyncEngine:
                 continue
             if failure.get("entry"):
                 entry = restore_entry(failure["entry"])
+            elif self.provider.key in RSS_CVE_PROVIDERS:
+                self.runner.checkpoint.failed.pop(identity, None)
+                continue
             else:
                 code = str(failure.get("code") or identity.partition(":")[2])
                 identity_type = failure.get("type") or ("GHSA" if self.provider.key == "github_advisory" else self.provider.key.upper())

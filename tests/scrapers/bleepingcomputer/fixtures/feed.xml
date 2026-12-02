@@ -25,13 +25,20 @@
       <guid>https://www.bleepingcomputer.com/news/microsoft/example-release/</guid>
       <pubDate>Thu, 12 Nov 2026 14:45:00 -0500</pubDate>
       <category>Microsoft</category>
-      <description>What changed in today's software release.</description>
+      <description>Today's software release fixes cve-2026-34567.</description>
     </item>
     <item>
-      <title>Example article from yesterday</title>
+      <title>Example article from yesterday (CVE-2026-45678)</title>
       <link>https://www.bleepingcomputer.com/news/hardware/example-older-post/</link>
       <pubDate>Thu, 12 Nov 2026 10:59:59 -0500</pubDate>
       <category>Hardware</category>
+    </item>
+    <item>
+      <title><![CDATA[<span data-id="CVE-2026-56789">Example roundup</span>]]></title>
+      <link>https://www.bleepingcomputer.com/news/security/example-roundup-cve-2026-56789/</link>
+      <pubDate>Thu, 12 Nov 2026 20:15:00 -0500</pubDate>
+      <category>CVE-2026-56789</category>
+      <description><![CDATA[<a href="https://example.test/CVE-2026-56789">Read more</a> about CVE-2026-123, CVE-26-12345, 2026-12345, xCVE-2026-12345, CVE-2026-12345x, and CVE-2026-12345-6.]]></description>
     </item>
     <item>
       <title>Missing article date</title>

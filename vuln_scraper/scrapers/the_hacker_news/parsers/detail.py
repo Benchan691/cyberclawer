@@ -6,8 +6,9 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from vuln_scraper.models import cve_ids_from_text
 from vuln_scraper.scrapers.the_hacker_news.config import SOURCE_URL
-from vuln_scraper.scrapers.the_hacker_news.parsers.common import article_url, cve_ids, normalized_date
+from vuln_scraper.scrapers.the_hacker_news.parsers.common import article_url, normalized_date
 
 
 @dataclass(slots=True)
@@ -71,6 +72,6 @@ def parse_detail_page(html: str) -> TheHackerNewsDetailRecord:
         title=title, content=content, article_url=url, summary=summary or None,
         published_at=published_at, updated_at=updated_at, author=author or None,
         categories=categories,
-        cve_ids=cve_ids(f"{title}\n{summary}\n{content}\n{' '.join(links)}"),
+        cve_ids=cve_ids_from_text(f"{title}\n{summary}\n{content}\n{' '.join(links)}"),
         reference_links=links,
     )
