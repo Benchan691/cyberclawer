@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -9,10 +10,13 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from .config import ScraperSettings
-from .schema_v2 import build_v2_document, ensure_v2_indexes
+from .news_normalizer import NewsNormalizationError, normalize_news_document, source_summary
+from .schema_v2 import build_v2_document, ensure_v2_indexes, validate_v2_document
+from .sync_state import RSS_CVE_PROVIDERS
 
 
 MongoClientFactory = Callable[[str], Any]
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -191,12 +195,17 @@ def _sync_records(
             document = build_mongo_document(record, output)
             _sync_one(collection, document, settings, result)
         except Exception as exc:
+            identity = _identity_key(record)
+            normalization_failed = isinstance(exc, NewsNormalizationError)
+            if normalization_failed:
+                logger.warning("News normalization failed for %s: %s", identity, exc)
             result.errors.append(
                 {
-                    "identity": _identity_key(record),
+                    "identity": identity,
                     "type": record.get("type"),
                     "code": record.get("code"),
                     "error": str(exc),
+                    **({"phase": "news-normalization"} if normalization_failed else {}),
                 }
             )
     return result
@@ -214,6 +223,20 @@ def _sync_one(
 ) -> None:
     identity = document["_id"]
     existing = collection.find_one({"_id": identity})
+    provider = document["source"]["provider"]
+    if provider == "the_hacker_news" and existing and document["details"].get("content_source") == "rss":
+        existing_detail = existing.get("details")
+        if isinstance(existing_detail, dict) and (
+            existing_detail.get("content")
+            or (source_summary(existing_detail) and not source_summary(document["details"]))
+        ):
+            result.skipped += 1
+            return
+
+    if provider in RSS_CVE_PROVIDERS:
+        normalize_news_document(document, existing)
+        validate_v2_document(document, provider)
+
     if existing is None:
         written = collection.insert_one(document)
         if getattr(written, "acknowledged", True) is False:
@@ -227,17 +250,8 @@ def _sync_one(
         return
 
     existing_source = existing.get("source") if isinstance(existing.get("source"), dict) else {}
-    document_source = document.get("source") if isinstance(document.get("source"), dict) else {}
-    if document_source.get("provider") == "the_hacker_news" and document["details"].get("content_source") == "rss":
-        existing_detail = existing.get("details")
-        if isinstance(existing_detail, dict) and (
-            existing_detail.get("content") or (existing_detail.get("summary") and not document["details"].get("summary"))
-        ):
-            result.skipped += 1
-            return
-
     result.conflicts += 1
-    repairs_provider = existing_source.get("provider") != document_source.get("provider")
+    repairs_provider = existing_source.get("provider") != provider
     if repairs_provider or _should_overwrite(document, existing, settings):
         if document["_id"].startswith("cve:") and isinstance(existing.get("classification"), dict):
             document["classification"] = existing["classification"]

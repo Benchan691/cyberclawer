@@ -1,7 +1,7 @@
 # Cyberclawer 開發與維運手冊
 
 > 語言：繁體中文｜文件核對日期：2026-11-06（Asia/Hong_Kong）  
-> Python 套件：`vuln-bulletin-scraper`｜套件版本：`0.1.0`｜CLI：`vuln-scrape`  
+> Python 套件：`vuln-bulletin-scraper`｜套件版本：`0.1.1`｜CLI：`vuln-scrape`<br>
 > 核對基準：Git 提交 `1133096`，以及撰寫時的工作副本。
 
 本文件面向新加入的開發者、爬蟲維護者、MongoDB 資料使用者及部署人員。內容根據專案程式碼、設定、測試及本次本機驗證整理。章節中的「現行行為」描述目前已實作的功能；「建議」與部署範例則是可採用的開發或維運方式。

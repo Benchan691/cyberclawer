@@ -143,6 +143,26 @@ after leaving the feed. See [The Hacker News schema and operations](docs/THE_HAC
 and [its RSS feed](https://feeds.feedburner.com/TheHackersNews).
 For a later server update, use [The Hacker News deployment guide](docs/THE_HACKER_NEWS_DEPLOYMENT.md).
 
+### AI normalization for publisher news
+
+`run` and `catch-up` normalize eligible Hacker News and BleepingComputer articles
+before saving them to MongoDB. The model sees the headline, excerpt, and article
+text when available. It returns a summary and any supported overview, impact,
+affected systems, solutions, and product table rows. The crawler retains the
+original excerpt in `details.source_summary`, sets severity and risk level to
+`Critical`, and builds the MongoDB record from its own source data.
+
+| Environment variable | Default |
+| --- | --- |
+| `NEWS_NORMALIZER_BASE_URL` | `http://100.111.82.11:8080/v1` (OpenAI-compatible llama-server) |
+| `NEWS_NORMALIZER_MODEL` | `/models/Qwen3.8-27B-IQ4_XS.gguf` |
+| `NEWS_NORMALIZER_TIMEOUT_SECONDS` | `60` |
+| `NEWS_NORMALIZER_API_KEY` | Unset (optional bearer token) |
+
+Unchanged source text reuses its stored fragment when the model and normalization
+version match. A failed request or invalid response defers the article through the
+existing retry window. This applies to new writes and eligible refreshes.
+
 ## MongoDB layout
 
 All scrapers write to one physical `news` collection. Every document records

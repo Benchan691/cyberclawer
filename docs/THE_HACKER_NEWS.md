@@ -34,7 +34,9 @@ Documents use schema v2 in `vulnerabilities.news`:
 | `observed_at` | Time collected; excluded from unchanged-content comparison |
 | `cve_ids` | CVE references from the qualifying RSS fields and any fetched article content |
 | `details.content` | Full plain text, with paragraph/list boundaries |
-| `details.summary`, `author`, `categories`, `reference_links` | Source metadata and HTTP(S) references |
+| `severity`, `details.risk_level` | `Critical` on newly normalized records |
+| `details.source_summary`, `author`, `categories`, `reference_links` | Source excerpt, metadata, and HTTP(S) references |
+| `details.summary`, `intro`, `impact`, `systems_affected`, `solutions`, `table` | Validated HKCERT fields extracted by AI when supported by the article |
 | `details.content_source` | `rss` when only the feed summary is available |
 
 An HTTP 403 or access challenge switches the run to RSS summaries. Cyberclawer
@@ -43,6 +45,10 @@ article already stored. A later run can upgrade an eligible RSS record to the
 full article. Malformed feeds, missing article bodies, and transient network
 failures remain retryable. The CLI reports the number of items outside the date
 window and the number of pending retries.
+
+MongoDB writes require a validated summary, including when only the RSS excerpt
+is available. Existing articles may still have their source excerpt in
+`details.summary`. [Model settings](../README.md#ai-normalization-for-publisher-news)
 
 The shared MongoDB source catalog makes this provider available to downstream
 source selectors. Previously stored articles remain available for review.

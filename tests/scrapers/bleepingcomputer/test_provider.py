@@ -19,6 +19,7 @@ FEED_URL = "https://www.bleepingcomputer.com/feed/"
 ARTICLE_URL = "https://www.bleepingcomputer.com/news/security/example-vendor-patches/"
 ARTICLE_ID = "bleepingcomputer:security/example-vendor-patches"
 NOW = datetime(2026, 11, 13, 9, 30, tzinfo=UTC)
+pytestmark = pytest.mark.usefixtures("mock_news_model")
 
 
 def test_provider_urls_and_defaults():
@@ -74,6 +75,8 @@ def test_run_filters_by_hong_kong_date_and_saves_feed_metadata(tmp_path, monkeyp
     assert article["cve_ids"] == ["CVE-2026-12345", "CVE-2026-23456"]
     assert article["details"]["author"] == "Test Reporter"
     assert article["details"]["categories"] == ["Security", "Software"]
+    assert "CVE-2026-23456" in article["details"]["source_summary"]
+    assert article["severity"] == "Critical"
 
     wider = _run(tmp_path, monkeypatch, news, feed=feed, now=NOW + timedelta(hours=1), days=2)
     assert wider["mongo_sync"]["inserted"] == 1
@@ -123,3 +126,22 @@ def test_retry_uses_saved_excerpt_after_feed_and_local_cache_change(tmp_path, mo
     assert third["mongo_sync"]["inserted"] == 1
     assert news.documents[ARTICLE_ID]["details"]["author"] == "Test Reporter"
     assert news.documents[ARTICLE_ID]["observed_at"] == original_observation
+
+
+def test_invalid_model_fragment_defers_only_that_article_and_retries(tmp_path, monkeypatch, mock_news_model):
+    news = FakeMongoCollection()
+    mock_news_model.outcomes.append({"summary": "A reported issue.", "severity": "Low"})
+
+    first = _run(tmp_path, monkeypatch, news, feed=FEED.read_bytes())
+
+    assert len(mock_news_model.requests) == 2
+    assert first["mongo_sync"]["inserted"] == 1
+    assert first["mongo_sync"]["errors"][0]["phase"] == "news-normalization"
+    assert first["sync"]["pending_retries"] == 1
+    assert ARTICLE_ID not in news.documents
+
+    second = _run(tmp_path, monkeypatch, news, feed=b"<rss><channel/></rss>", now=NOW + timedelta(minutes=15))
+
+    assert second["sync"]["pending_retries"] == 0
+    assert second["mongo_sync"]["inserted"] == 1
+    assert news.documents[ARTICLE_ID]["details"]["summary"] == "Normalized security news."

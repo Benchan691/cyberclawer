@@ -25,6 +25,7 @@ NOW = datetime(2026, 11, 23, 14, tzinfo=UTC)
 FIRST_URL = "https://thehackernews.com/2026/11/new-parser-research.html"
 SECOND_URL = "https://thehackernews.com/2026/11/older-research.html"
 SECOND_ID = "the_hacker_news:2026-11-older-research"
+pytestmark = pytest.mark.usefixtures("mock_news_model")
 
 
 def test_provider_is_discovered_and_enabled_by_all(tmp_path):
@@ -156,18 +157,21 @@ def run_sync(tmp_path, collection, client, *, limit=10, hour=0):
     return asyncio.run(runner._run_with_client(client))
 
 
-def test_catch_up_excludes_old_articles_and_is_idempotent(tmp_path):
+def test_catch_up_excludes_old_articles_and_is_idempotent(tmp_path, mock_news_model):
     collection, client = FakeMongoCollection(), FakeClient()
     first = run_sync(tmp_path, collection, client)
     assert first["mongo_sync"]["inserted"] == 1
     assert first["sync"]["outside_window"] == 1
     assert first["sync"]["incremental_status"] == "up_to_date"
+    assert len(mock_news_model.requests) == 1
     second = run_sync(tmp_path, collection, client, hour=1)
     assert second["mongo_sync"]["inserted"] == second["mongo_sync"]["overwritten"] == 0
     assert second["mongo_sync"]["unchanged"] == 1
+    assert len(mock_news_model.requests) == 1
     client.detail = client.detail.replace("complete second paragraph", "revised full paragraph")
     revised = run_sync(tmp_path, collection, client, hour=2)
     assert revised["mongo_sync"]["overwritten"] == 1
+    assert len(mock_news_model.requests) == 2
 
 
 def test_old_article_with_current_revision_is_eligible(tmp_path):
@@ -177,7 +181,7 @@ def test_old_article_with_current_revision_is_eligible(tmp_path):
     assert result["mongo_sync"]["inserted"] == 2
     story = collection.documents[SECOND_ID]
     assert story["cve_ids"] == ["CVE-2026-76543"]
-    assert "severity" not in story
+    assert story["severity"] == "Critical"
 
 
 def test_cve_in_article_body_only_is_not_fetched(tmp_path):
@@ -274,7 +278,7 @@ def test_failed_detail_keeps_full_record_and_recovers(tmp_path):
     assert recovered["sync"]["pending_retries"] == 0
 
 
-def test_denied_article_access_uses_feed_excerpts_for_current_news(tmp_path):
+def test_denied_article_access_uses_feed_excerpts_for_current_news(tmp_path, mock_news_model):
     collection, client = FakeMongoCollection(), FakeClient()
     client.detail_status = 403
     result = run_sync(tmp_path, collection, client)
@@ -288,7 +292,7 @@ def test_denied_article_access_uses_feed_excerpts_for_current_news(tmp_path):
     assert entry["published_at"] == datetime(2026, 11, 23, 13, 22, 20, tzinfo=UTC)
     assert entry["cve_ids"] == ["CVE-2026-12345"]
     assert entry["details"]["content_source"] == "rss"
-    assert entry["details"]["summary"] == "A truncated CVE-2026-12345 summary..."
+    assert entry["details"]["source_summary"] == "A truncated CVE-2026-12345 summary..."
     assert "content" not in entry["details"]
     validate_v2_document(entry, "news")
 
@@ -304,6 +308,7 @@ def test_denied_article_access_uses_feed_excerpts_for_current_news(tmp_path):
     assert denied["mongo_sync"]["overwritten"] == 0
     assert denied["sync"]["pending_retries"] == 0
     assert collection.documents[entry["_id"]] == entry
+    assert len(mock_news_model.requests) == 2
 
 
 def test_malformed_feed_does_not_fall_back_or_advance_sync(tmp_path):

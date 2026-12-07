@@ -28,11 +28,15 @@ Records use schema v2 in the configured shared collection, normally `news`. Prov
 | `source.provider` | String | `bleepingcomputer` |
 | `source.url` | String | `https://www.bleepingcomputer.com/` |
 | `source.detail_url` | String | Canonical article URL for opening the source |
-| `details.summary` | Optional string | Plain-text excerpt from the feed |
+| `severity`, `details.risk_level` | String | `Critical` on newly normalized records |
+| `details.source_summary` | Optional string | Plain-text excerpt from the feed |
+| `details.summary` | String | Validated summary from the model |
 | `details.author` | Optional string | Publisher's byline |
 | `details.categories` | Optional string array | Category labels as supplied by the feed |
 
-This example uses a synthetic feed item. The `$date` values show BSON dates in MongoDB Extended JSON.
+Optional HKCERT fields include `intro`, `impact`, `systems_affected`, `solutions`,
+and `table` when the excerpt supports them. The example shows a synthetic feed
+item; `$date` indicates a BSON date. [Model settings](../README.md#ai-normalization-for-publisher-news)
 
 ```json
 {
@@ -40,6 +44,7 @@ This example uses a synthetic feed item. The `$date` values show BSON dates in M
   "schema_version": 2,
   "code": "security/example-vendor-patches",
   "title": "Example vendor patches CVE-2026-12345",
+  "severity": "Critical",
   "published_at": { "$date": "2026-11-13T01:15:00Z" },
   "updated_at": { "$date": "2026-11-13T01:15:00Z" },
   "observed_at": { "$date": "2026-11-13T09:30:00Z" },
@@ -50,7 +55,9 @@ This example uses a synthetic feed item. The `$date` values show BSON dates in M
     "detail_url": "https://www.bleepingcomputer.com/news/security/example-vendor-patches/"
   },
   "details": {
-    "summary": "The update addresses cve-2026-12345 and CVE-2026-23456.",
+    "summary": "The vendor released an update for two vulnerabilities.",
+    "source_summary": "The update addresses cve-2026-12345 and CVE-2026-23456.",
+    "risk_level": "Critical",
     "author": "Test Reporter",
     "categories": ["Security", "Software"]
   }
@@ -69,7 +76,7 @@ Both `run` and `catch-up` use the item's publication timestamp and the Hong Kong
 
 New discovery is limited to items present in the RSS feed. Within the selected publication window, a changed feed item can update its existing record. Stored articles remain in MongoDB after the feed drops them.
 
-Catch-up saves progress in the shared sync state collection, normally `news_sync_state`. Failed database writes retain the RSS excerpt, metadata, and original observation time, so an eligible article can be retried after it leaves the feed or the local snapshot is lost. [Catch-up behavior](CATCH_UP.md)
+Catch-up saves progress in the shared sync state collection, normally `news_sync_state`. Failed normalization or database writes retain the RSS excerpt, metadata, and original observation time, so an eligible article can be retried after it leaves the feed or the local snapshot is lost. [Catch-up behavior](CATCH_UP.md)
 
 ## Run and verify
 

@@ -11,6 +11,9 @@ from vuln_scraper.scrapers.nvd.provider import NvdProvider
 from vuln_scraper.timestamps import publication_time, source_news_time
 
 
+pytestmark = pytest.mark.usefixtures("mock_news_model")
+
+
 def advisory(number, provider, *, published="2026-11-13", updated=None, summary=False):
     value = entry(number, provider)
     code = value.identity.code
