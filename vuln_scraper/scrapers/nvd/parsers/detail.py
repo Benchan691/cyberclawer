@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from vuln_scraper.scrape_runs import vendor_advisory_links
 from vuln_scraper.scrapers.nvd.config import DETAIL_URL
 
 CWE_RE = re.compile(r"\bCWE-\d+\b")
@@ -28,6 +29,7 @@ class NvdDetailRecord:
     updated_at: str | None = None
     cwe_ids: list[str] = field(default_factory=list)
     reference_links: list[str] = field(default_factory=list)
+    vendor_advisory_links: list[str] = field(default_factory=list)
     affected_products: list[str] = field(default_factory=list)
     source_identifier: str | None = None
     detail_url: str | None = None
@@ -53,8 +55,9 @@ def parse_cve_record(cve: dict[str, Any]) -> NvdDetailRecord:
             if value and value not in cwe_ids and CWE_RE.search(value):
                 cwe_ids.append(value)
 
+    reference_items = [item for item in cve.get("references") or [] if isinstance(item, dict)]
     references: list[str] = []
-    for reference in cve.get("references") or []:
+    for reference in reference_items:
         url = str(reference.get("url") or "").strip()
         if url and url not in references:
             references.append(url)
@@ -84,6 +87,7 @@ def parse_cve_record(cve: dict[str, Any]) -> NvdDetailRecord:
         updated_at=_utc_timestamp(cve.get("lastModified")),
         cwe_ids=cwe_ids,
         reference_links=references,
+        vendor_advisory_links=vendor_advisory_links(reference_items),
         affected_products=affected,
         source_identifier=str(cve.get("sourceIdentifier") or "").strip() or None,
         detail_url=f"{DETAIL_URL}/{cve_id}" if cve_id else None,

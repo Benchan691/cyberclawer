@@ -27,9 +27,12 @@ HISTORY_TASKS = {"archive", "baseline", "index_audit"}
 
 
 class SyncEngine:
-    def __init__(self, runner: Any, news: Any, state_collection: Any) -> None:
+    def __init__(
+        self, runner: Any, news: Any, state_collection: Any, *, scrape_run_id: str | None = None,
+    ) -> None:
         self.runner = runner
         self.news = news
+        self.scrape_run_id = scrape_run_id
         self.provider = runner.provider
         self.options = runner.sync_context
         self.now = utc(self.options.until) or datetime.now(UTC)
@@ -540,7 +543,10 @@ class SyncEngine:
                 continue
             current.append(record)
         result = sync_records_to_collection(current, self.runner.settings, self.news,
-            scraped_at=child["observed_at"], source={"provider": self.provider.key, "url": self.provider.source_url})
+            scraped_at=child["observed_at"],
+            source={"provider": self.provider.key, "url": self.provider.source_url},
+            scrape_run_id=self.scrape_run_id,
+        )
         for key in ("inserted", "overwritten", "deleted", "skipped", "conflicts", "unchanged"):
             setattr(self.result, key, getattr(self.result, key) + getattr(result, key))
         self.result.errors.extend(result.errors)

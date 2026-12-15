@@ -228,6 +228,7 @@ def main(argv: list[str] | None = None) -> None:
                     return
                 output = asyncio.run(ScraperRunner(
                     settings, provider=provider, sync_context=SyncContext(overlap_days=args.days),
+                    recover_abandoned_scrapes=True,
                 ).run())
         except (KeyError, ValueError) as exc:
             parser.error(str(exc))

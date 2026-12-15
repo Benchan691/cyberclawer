@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from . import scrape_runs
 from .config import ScraperSettings
 from .news_normalizer import NewsNormalizationError, normalize_news_document, source_summary
 from .schema_v2 import build_v2_document, ensure_v2_indexes, validate_v2_document
@@ -62,6 +63,7 @@ def sync_records_to_collection(
     *,
     scraped_at: str,
     source: Any,
+    scrape_run_id: str | None = None,
 ) -> MongoSyncResult:
     _ensure_indexes(collection, settings.normalized().mongo_collection)
     output = {
@@ -69,7 +71,7 @@ def sync_records_to_collection(
         "source": source,
         "vulnerabilities": records,
     }
-    return _sync_records(collection, output, settings.normalized())
+    return _sync_records(collection, output, settings.normalized(), scrape_run_id=scrape_run_id)
 
 
 def redact_mongo_uri(uri: str | None) -> str | None:
@@ -152,7 +154,9 @@ def sanitize_details_for_storage(details: dict[str, Any]) -> dict[str, Any]:
 
 
 def sanitize_details_for_content_compare(details: dict[str, Any]) -> dict[str, Any]:
-    return sanitize_details_for_storage(details)
+    cleaned = sanitize_details_for_storage(details)
+    scrape_runs.strip_provenance(cleaned)
+    return cleaned
 
 
 def document_content_payload(document: dict[str, Any]) -> dict[str, Any]:
@@ -161,6 +165,8 @@ def document_content_payload(document: dict[str, Any]) -> dict[str, Any]:
         for key, value in document.items()
         if key not in {"_id", "observed_at", "source", "classification"}
     }
+    if "details" in payload:
+        payload["details"] = sanitize_details_for_content_compare(payload["details"])
     source = document.get("source") if isinstance(document.get("source"), dict) else {}
     payload["source_provider"] = source.get("provider")
     return _mongo_comparison_value(payload)
@@ -188,12 +194,14 @@ def _sync_records(
     collection: Any,
     output: dict[str, Any],
     settings: ScraperSettings,
+    *,
+    scrape_run_id: str | None = None,
 ) -> MongoSyncResult:
     result = MongoSyncResult()
     for record in output.get("vulnerabilities", []):
         try:
             document = build_mongo_document(record, output)
-            _sync_one(collection, document, settings, result)
+            _sync_one(collection, document, settings, result, scrape_run_id=scrape_run_id)
         except Exception as exc:
             identity = _identity_key(record)
             normalization_failed = isinstance(exc, NewsNormalizationError)
@@ -220,6 +228,8 @@ def _sync_one(
     document: dict[str, Any],
     settings: ScraperSettings,
     result: MongoSyncResult,
+    *,
+    scrape_run_id: str | None = None,
 ) -> None:
     identity = document["_id"]
     existing = collection.find_one({"_id": identity})
@@ -236,6 +246,13 @@ def _sync_one(
     if provider in RSS_CVE_PROVIDERS:
         normalize_news_document(document, existing)
         validate_v2_document(document, provider)
+
+    details = document["details"]
+    details.pop("scrape_run_id", None)
+    details.pop("vendor_advisory_keys", None)
+    if scrape_run_id:
+        scrape_runs.attach(document, scrape_run_id)
+    details.pop("vendor_advisory_links", None)
 
     if existing is None:
         written = collection.insert_one(document)

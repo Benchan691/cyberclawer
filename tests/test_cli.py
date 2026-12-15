@@ -82,10 +82,13 @@ def test_main_run_dispatches_single_provider(monkeypatch, capsys, tmp_path) -> N
     captured: dict[str, object] = {}
 
     class FakeScraper:
-        def __init__(self, settings, *, provider=None, sync_context=None) -> None:
+        def __init__(
+            self, settings, *, provider=None, sync_context=None, recover_abandoned_scrapes=False,
+        ) -> None:
             captured["settings"] = settings
             captured["provider"] = provider
             captured["sync_context"] = sync_context
+            captured["recover_abandoned_scrapes"] = recover_abandoned_scrapes
 
         async def run(self):
             return {
@@ -102,6 +105,8 @@ def test_main_run_dispatches_single_provider(monkeypatch, capsys, tmp_path) -> N
     monkeypatch.setattr("vuln_scraper.runner.ScraperRunner", FakeScraper)
 
     main(["run", "cnvd", "--limit", "1"])
+
+    assert captured["recover_abandoned_scrapes"] is True
 
     assert captured["provider"].key == "cnvd"
     assert captured["settings"].limit == 1

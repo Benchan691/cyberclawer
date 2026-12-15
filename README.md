@@ -261,6 +261,14 @@ Limit which scrapers `catch-up` runs in [`scrapers.toml`](scrapers.toml):
 providers = ["hkcert", "cve", "cnvd"]
 ```
 
+## Combined subscription advisories
+
+Set `NEWSLETTER_CVE_GROUPING_ENABLED=true` in both Cyberclawer and the web
+scheduler to enable combined newsletters. Cyberclawer assigns each provider
+invocation a scrape ID, saves it on new or changed records, and records its
+completion in `news_scrape_runs`. Explicit vendor bulletin IDs and tagged
+vendor advisory links identify the records that can be combined.
+
 ## Failure email alerts
 
 When any URL fetch fails during a run (list page, detail page, or a run that

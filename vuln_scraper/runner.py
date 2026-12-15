@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from . import scrape_runs
 from .client import (
     CaptchaRequiredError,
     FetchError,
@@ -121,6 +122,7 @@ class ScraperRunner:
         stop_on_unchanged_content: bool = False,
         updated_since: datetime | None = None,
         sync_context: SyncContext | None = None,
+        recover_abandoned_scrapes: bool = False,
     ) -> None:
         self.progress_callback = progress_callback
         self.mongo_client_factory = mongo_client_factory
@@ -132,6 +134,7 @@ class ScraperRunner:
         self._stop_on_unchanged_content = stop_on_unchanged_content
         self._updated_since = updated_since
         self.sync_context = sync_context
+        self.recover_abandoned_scrapes = recover_abandoned_scrapes
         self._active_sync_context: SyncContext | None = None
         self._existing_documents: dict[str, dict[str, Any]] = {}
         self.stop_reason: str | None = None
@@ -212,49 +215,75 @@ class ScraperRunner:
             self.settings,
             client_factory=self.mongo_client_factory,
         )
+        runs = None
+        run_id = None
+        failed = True
         try:
-            if self.sync_context is not None:
-                from .sync_engine import SyncEngine
-                state_collection = mongo_client[self.settings.mongo_database][f"{self.settings.mongo_collection}_sync_state"]
-                return await SyncEngine(self, collection, state_collection).run(client)
-            storage_provider = self.provider.key
-            if storage_provider not in PROVIDER_SCHEMAS:
-                storage_provider = self.provider.default_mongo_collection
-            if self._stop_on_unchanged_content:
-                self._existing_documents = existing_documents_by_id(
-                    collection,
-                    provider=storage_provider,
+            if scrape_runs.enabled():
+                runs = mongo_client[self.settings.mongo_database][f"{self.settings.mongo_collection}_scrape_runs"]
+                run_id = scrape_runs.begin(
+                    collection, runs, self.provider.key, self.settings.data_dir,
+                    recover_abandoned=self.recover_abandoned_scrapes,
                 )
-                known_ids = set(self._existing_documents)
-            else:
-                self._existing_documents = {}
-                known_ids = existing_identity_keys(
-                    collection,
-                    provider=storage_provider,
-                )
-            await self._scrape_newest_records(client, known_ids=known_ids)
-            output = self._build_output()
-            self.checkpoint.save(self.settings.checkpoint_file)
-            self._emit(phase="mongo")
-            scraped_at = output["scraped_at"]
-            self.mongo_result = sync_records_to_collection(
-                output["vulnerabilities"],
-                self.settings,
-                collection,
-                scraped_at=scraped_at,
-                source={"provider": self.provider.key, "url": self.provider.source_url},
-            )
-            output["mongo_sync"] = self.mongo_result.to_dict()
-            if self.mongo_result.errors:
-                self.stop_reason = "error"
-                output["stop_reason"] = self.stop_reason
-            self._emit(phase="mongo-complete", mongo_sync=output["mongo_sync"])
-            self._emit(phase="completed")
+            output = await self._update_mongo(client, mongo_client, collection, run_id)
+            failed = output.get("stop_reason") == "error" or bool(self.run_failed or self.mongo_result.errors)
+            if run_id:
+                output["scrape_run_id"] = run_id
             return output
         finally:
-            close = getattr(mongo_client, "close", None)
-            if close is not None:
-                close()
+            try:
+                if run_id:
+                    scrape_runs.finish(runs, run_id, failed=failed)
+            finally:
+                close = getattr(mongo_client, "close", None)
+                if close is not None:
+                    close()
+
+    async def _update_mongo(
+        self, client: ScraperClient, mongo_client: Any, collection: Any, run_id: str | None,
+    ) -> dict[str, Any]:
+        if self.sync_context is not None:
+            from .sync_engine import SyncEngine
+            database = mongo_client[self.settings.mongo_database]
+            state_collection = database[f"{self.settings.mongo_collection}_sync_state"]
+            return await SyncEngine(
+                self, collection, state_collection, scrape_run_id=run_id,
+            ).run(client)
+        storage_provider = self.provider.key
+        if storage_provider not in PROVIDER_SCHEMAS:
+            storage_provider = self.provider.default_mongo_collection
+        if self._stop_on_unchanged_content:
+            self._existing_documents = existing_documents_by_id(
+                collection,
+                provider=storage_provider,
+            )
+            known_ids = set(self._existing_documents)
+        else:
+            self._existing_documents = {}
+            known_ids = existing_identity_keys(
+                collection,
+                provider=storage_provider,
+            )
+        await self._scrape_newest_records(client, known_ids=known_ids)
+        output = self._build_output()
+        self.checkpoint.save(self.settings.checkpoint_file)
+        self._emit(phase="mongo")
+        scraped_at = output["scraped_at"]
+        self.mongo_result = sync_records_to_collection(
+            output["vulnerabilities"],
+            self.settings,
+            collection,
+            scraped_at=scraped_at,
+            source={"provider": self.provider.key, "url": self.provider.source_url},
+            scrape_run_id=run_id,
+        )
+        output["mongo_sync"] = self.mongo_result.to_dict()
+        if self.mongo_result.errors:
+            self.stop_reason = "error"
+            output["stop_reason"] = self.stop_reason
+        self._emit(phase="mongo-complete", mongo_sync=output["mongo_sync"])
+        self._emit(phase="completed")
+        return output
 
     async def _scrape_newest_records(self, client: ScraperClient, *, known_ids: set[str]) -> None:
         if self._updated_since is not None and getattr(self.provider, "catch_up_full_feed", False):
